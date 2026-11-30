@@ -232,6 +232,54 @@ system doesn't fit its host *before* you spend an evening watching it get
 killed is the skill unit 9 is actually testing. Write the arithmetic above in
 your write-up; that's the deliverable.
 
+### Capstone run path (Path B): start it, read the log, measure the cost
+
+This is the whole run path a stranger needs, from a clean checkout.
+
+**What the environment needs**
+
+- Python 3.11+ and the pinned dependencies: `pip install -r requirements.txt`
+- The detector model: `python detector.py` once — downloads ~550 MB of `gpt2`
+  weights to the local Hugging Face cache (not committed; too big, and offline
+  after the first download).
+
+**The single command that starts it**
+
+```bash
+python app.py
+```
+
+Serves on `http://127.0.0.1:5000`. Rate limiting is on by default (10/min,
+200/day per `creator_id`). Submit with the `curl` from "Your first five
+minutes" above (`curl.exe`, one line, on Windows).
+
+**Where the run is recorded**
+
+Every `/submit` appends one JSON record to `logs/audit.jsonl` — success or
+failure. Each decision carries `timestamp`, the input fingerprint
+(`input_chars` + a short `input_sha256`; the submitted text itself is never
+stored), the three signal scores, the `combined_score`, the `guess`/`label`,
+and `duration_ms` (end-to-end handler time). A rejected request (bad input,
+too long, detector down, rate-limited) writes a `rejected` record with the same
+timing and fingerprint fields plus the `http_status` and `reason`. Read it back
+with `curl "http://127.0.0.1:5000/log?limit=20"`.
+
+**Measure what one run costs**
+
+```bash
+python measure.py          # 1 cold + 10 warm runs; writes results/cost_<date>.md
+```
+
+Cost is **seconds of compute** (the model is local — no API bill). Start the
+server fresh first if you want a true cold-start number, since the first run
+pays the one-time model load.
+
+**Proving it runs from a clean checkout**
+
+Clone into a new folder, follow this section from the top, and the first thing
+that's missing is the thing a reader would hit. The committed `logs/audit.jsonl`
+and `results/cost_<date>.md` are the record that it ran, more than once.
+
 ---
 
 ## Where everything lives

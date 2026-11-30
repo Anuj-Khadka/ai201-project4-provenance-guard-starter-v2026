@@ -498,17 +498,49 @@ Run path: **Path B — local with logs.** This is not a compromise. The detector
 
 **Running It**
 
-Path B (local with logs). The exact start command and environment are in [RUNNING.md](RUNNING.md).
-
-<!-- filled in Milestone 3 -->
+**Path B — local, with logs.** One command from a clean checkout — `python app.py` — serves it on `http://127.0.0.1:5000`. The full environment (Python 3.11+, the pinned dependencies, and the one-time ~550 MB `gpt2` download via `python detector.py`) and the exact steps are in [RUNNING.md](RUNNING.md) under *"Capstone run path"*. Path A (hosted) is ruled out: the model needs ~550 MB resident and the free tier gives 512 MB — the arithmetic is under *What It Costs* and in RUNNING.md. The committed `logs/audit.jsonl` and `results/cost_2026-11-30_0147.md` are the record of it running, more than once.
 
 **Instrumentation**
 
-<!-- filled in Milestone 3: what each log record holds + ten entries + a failed run -->
+Every `/submit` appends one JSON record to `logs/audit.jsonl` (written by `audit.py`), success or failure — a run that left no trace is one I couldn't diagnose.
+
+- A **decision** (`status: "decided"`) holds: `timestamp`; `content_id`; `creator_id`; the **input** fingerprint `input_chars` + `input_sha256` (the length and a short hash — the submitted text itself is never stored, which keeps the log consistent with the project's privacy stance); the three signal scores (`model_score`, `style_score`, `extra_score`); the `combined_score`; the **output** `guess` and `label`; `verified_human`; and `duration_ms` — **how long the run took, end to end.** The `duration_ms` and the input fingerprint are the capstone's additions.
+- A **rejected** run (`status: "rejected"`) holds the same timing and fingerprint, plus `http_status`, `reason`, and a `detail`.
+
+Ten decision records from one session (a fresh `python app.py`, then `python measure.py` — the same submission sent once cold and ten times warm). The first pays the one-time model load; note how `duration_ms` collapses from **10,328.8 ms** to ~50–62 ms once the model is resident, and how the identical input gives an identical `input_sha256` every time (the fingerprint working):
+
+```json
+{"combined_score": 0.1764, "content_id": "d9df085941254c9caa0cb529d8e0f09a", "creator_id": "cost_probe_cold", "duration_ms": 10328.8, "extra_score": 0.1364, "guess": "human", "input_chars": 271, "input_sha256": "7c0c9761090ce83b", "label": "This looks like it was written by a person.", "model_score": 0.2396, "status": "decided", "style_score": 0.1033, "timestamp": "2026-11-30T06:47:59+00:00", "verified_human": false}
+{"combined_score": 0.1764, "content_id": "3415b5bf4c0d4fb78ff86f437f55c1ff", "creator_id": "cost_probe_1", "duration_ms": 52.8, "extra_score": 0.1364, "guess": "human", "input_chars": 271, "input_sha256": "7c0c9761090ce83b", "label": "This looks like it was written by a person.", "model_score": 0.2396, "status": "decided", "style_score": 0.1033, "timestamp": "2026-11-30T06:47:59+00:00", "verified_human": false}
+{"combined_score": 0.1764, "content_id": "a7396483595740b28e15ab830b1375da", "creator_id": "cost_probe_2", "duration_ms": 50.8, "extra_score": 0.1364, "guess": "human", "input_chars": 271, "input_sha256": "7c0c9761090ce83b", "label": "This looks like it was written by a person.", "model_score": 0.2396, "status": "decided", "style_score": 0.1033, "timestamp": "2026-11-30T06:47:59+00:00", "verified_human": false}
+{"combined_score": 0.1764, "content_id": "bc4bfbacadf2490ea5f164ad361b0abc", "creator_id": "cost_probe_4", "duration_ms": 61.7, "extra_score": 0.1364, "guess": "human", "input_chars": 271, "input_sha256": "7c0c9761090ce83b", "label": "This looks like it was written by a person.", "model_score": 0.2396, "status": "decided", "style_score": 0.1033, "timestamp": "2026-11-30T06:47:59+00:00", "verified_human": false}
+{"combined_score": 0.1764, "content_id": "107b7bc076c345e8a106e00533452dd6", "creator_id": "cost_probe_5", "duration_ms": 62.0, "extra_score": 0.1364, "guess": "human", "input_chars": 271, "input_sha256": "7c0c9761090ce83b", "label": "This looks like it was written by a person.", "model_score": 0.2396, "status": "decided", "style_score": 0.1033, "timestamp": "2026-11-30T06:47:59+00:00", "verified_human": false}
+{"combined_score": 0.1764, "content_id": "2d7fe0af5e074cb785048a054f0e664b", "creator_id": "cost_probe_6", "duration_ms": 57.4, "extra_score": 0.1364, "guess": "human", "input_chars": 271, "input_sha256": "7c0c9761090ce83b", "label": "This looks like it was written by a person.", "model_score": 0.2396, "status": "decided", "style_score": 0.1033, "timestamp": "2026-11-30T06:47:59+00:00", "verified_human": false}
+{"combined_score": 0.1764, "content_id": "c5dbaa2edfc44b1cb1961597609bcefc", "creator_id": "cost_probe_7", "duration_ms": 52.1, "extra_score": 0.1364, "guess": "human", "input_chars": 271, "input_sha256": "7c0c9761090ce83b", "label": "This looks like it was written by a person.", "model_score": 0.2396, "status": "decided", "style_score": 0.1033, "timestamp": "2026-11-30T06:47:59+00:00", "verified_human": false}
+{"combined_score": 0.1764, "content_id": "30a9e5f0d8384c45ac9781fb6b69ad55", "creator_id": "cost_probe_8", "duration_ms": 54.3, "extra_score": 0.1364, "guess": "human", "input_chars": 271, "input_sha256": "7c0c9761090ce83b", "label": "This looks like it was written by a person.", "model_score": 0.2396, "status": "decided", "style_score": 0.1033, "timestamp": "2026-11-30T06:47:59+00:00", "verified_human": false}
+{"combined_score": 0.1764, "content_id": "616e425fcae9495e894ac606515cae2b", "creator_id": "cost_probe_9", "duration_ms": 61.7, "extra_score": 0.1364, "guess": "human", "input_chars": 271, "input_sha256": "7c0c9761090ce83b", "label": "This looks like it was written by a person.", "model_score": 0.2396, "status": "decided", "style_score": 0.1033, "timestamp": "2026-11-30T06:47:59+00:00", "verified_human": false}
+{"combined_score": 0.1764, "content_id": "a97169c2394f4e62bac1d4ef6b98a4cc", "creator_id": "cost_probe_10", "duration_ms": 55.3, "extra_score": 0.1364, "guess": "human", "input_chars": 271, "input_sha256": "7c0c9761090ce83b", "label": "This looks like it was written by a person.", "model_score": 0.2396, "status": "decided", "style_score": 0.1033, "timestamp": "2026-11-30T06:47:59+00:00", "verified_human": false}
+```
+
+**A failed run leaves a record too** — three deliberate bad requests (empty text, a non-object body, and text over the 50k limit) each left a `rejected` entry with its `http_status`, `reason`, timing, and fingerprint:
+
+```json
+{"creator_id": "probe_empty", "detail": "text missing or empty", "duration_ms": 0.0, "event": "rejected", "http_status": 400, "input_chars": 0, "input_sha256": "e3b0c44298fc1c14", "reason": "bad_request", "status": "rejected", "timestamp": "2026-11-30T06:48:35+00:00"}
+{"creator_id": "unknown", "detail": "body not a JSON object", "duration_ms": 0.0, "event": "rejected", "http_status": 400, "input_chars": 0, "input_sha256": null, "reason": "bad_request", "status": "rejected", "timestamp": "2026-11-30T06:48:35+00:00"}
+{"creator_id": "probe_long", "detail": "60005 chars > 50000", "duration_ms": 0.0, "event": "rejected", "http_status": 413, "input_chars": 60005, "input_sha256": "e2e08921ae13ac26", "reason": "too_long", "status": "rejected", "timestamp": "2026-11-30T06:48:35+00:00"}
+```
 
 **What It Costs**
 
-<!-- filled in Milestones 3 & 7: measured per-run cost, method, and the 100-a-day arithmetic -->
+Measured by `measure.py::main` against the running service: a fresh `python app.py`, then one cold run and ten warm runs of the same submission (full output in `results/cost_2026-11-30_0147.md`). The cost unit is **seconds of compute**, not dollars — the detector is a local `gpt2` model, so there's no API bill and no per-token charge; the cost of a run *is* the CPU time it takes. Each number is the server's own `duration_ms` (end-to-end handler time).
+
+| Measure | Value |
+|---|---|
+| Cold start (first run — one-time model load) | **10.33 s** |
+| Warm cost per run (avg of 10) | **0.056 s** (56 ms) |
+| Warm latency — median / avg / min / max (wall-clock) | 59.8 / 61.2 / 55.3 / 68.0 ms |
+
+**The hundred-a-day arithmetic.** 0.056 s/run × 100 runs = **5.6 s/day** of CPU, plus one 10.33 s model load per process start (not per run). There is no API spend at any volume — the only thing that scales with traffic is compute seconds on the box it runs on. Running this for a hundred people a day costs about **six seconds of compute a day**; the model load, paid once when the process wakes, dwarfs a full day of actual scoring.
 
 **Run Log and Verdicts**
 
