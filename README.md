@@ -34,6 +34,16 @@
 
 <!-- ═══════════════════════ UNIT 7 — THE BUILD ═══════════════════════ -->
 
+## Stretch Goals — declared before building
+
+I'm attempting all three stretch extensions. This declaration is committed **before** any stretch code, and the commit history shows it.
+
+1. **Third signal** — `signal3.py::repetition_signal`, a repeated-bigram measure, weighted into `scoring.py::combine_signals` (weight in `config.py`; see *Signals and Scoring*).
+2. **`GET /content/<id>`** — returns the full audit trail for one `content_id`.
+3. **Verified-human path** — a writer who appeals a decision earns a verified-human credential (`credentials.py`); every later submission from that `creator_id` then carries a `verified_human` badge in the response.
+
+---
+
 ## What This Does
 
 <!-- The path a submission takes, from arriving to the label a reader sees.
