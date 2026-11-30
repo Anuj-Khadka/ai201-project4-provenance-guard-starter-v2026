@@ -42,9 +42,13 @@ SAMPLE = (
 )
 
 
-def one_call(url: str, text: str):
-    """One /submit. Returns (status, wall_ms, server_ms)."""
-    body = json.dumps({"text": text, "creator_id": "cost_probe"}).encode("utf-8")
+def one_call(url: str, text: str, creator_id: str = "cost_probe"):
+    """One /submit. Returns (status, wall_ms, server_ms).
+
+    Each probe uses a distinct creator_id so per-creator rate limiting (10/min)
+    never throttles the measurement — we're timing the work, not the limiter.
+    """
+    body = json.dumps({"text": text, "creator_id": creator_id}).encode("utf-8")
     req = urllib.request.Request(
         url + "/submit", data=body,
         headers={"Content-Type": "application/json"},
@@ -80,12 +84,12 @@ def main():
 
     print(f"Measuring {args.url} — 1 cold + {args.n} warm runs\n")
 
-    cold_status, cold_wall, cold_srv = one_call(args.url, SAMPLE)
+    cold_status, cold_wall, cold_srv = one_call(args.url, SAMPLE, "cost_probe_cold")
     print(f"  cold     {cold_status}  wall {cold_wall:>8.1f} ms   server {cold_srv} ms")
 
     warm_wall, warm_srv = [], []
     for i in range(1, args.n + 1):
-        s, w, srv = one_call(args.url, SAMPLE)
+        s, w, srv = one_call(args.url, SAMPLE, f"cost_probe_{i}")
         warm_wall.append(w)
         if isinstance(srv, (int, float)):
             warm_srv.append(srv)
