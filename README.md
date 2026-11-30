@@ -413,16 +413,19 @@ The trade, honestly: **widening the band costs detections.** Any genuine AI text
 
 ## What's Still Broken
 
-<!-- For each attack still getting through and each criterion still missed:
-     what you'd do, and why you stopped. -->
+Three things, and they trace to two root causes — the detector signal and the averaging rule — not six separate bugs.
 
+**1. Three evasions still clear as `human` (EV01, EV05, EV08).** All three defeat *signal one*: adding typos, a heavy editing pass, or keeping the text short all raise perplexity, and the model signal reads high perplexity as human. These are untouched by the M5 threshold change, because the problem isn't where the line sits — it's that the heaviest signal has been pushed to the floor (model scores of 0.16, 0.32, 0.25) before the line is ever consulted. *What I'd do:* stop relying on a single model's perplexity — an ensemble of detectors, or a perturbation check that flags text whose surface noise doesn't match its fluency, so a clean argument wearing fake typos looks suspicious rather than human. *Why I stopped:* that's a new detector, not a tuning change. Making gpt2 perplexity robust to deliberate noise is a research problem, and within this unit's dials (weights and thresholds) there is no setting that recovers a signal an attacker has specifically defeated.
 
+**2. The near-miss human cluster is still uncomfortably close (FP02, FP03, FP04, FP06 at 0.57–0.60).** These held — they're `unsure`, not accused — but they're real writers (formal register, non-native, a rubric essay, a template) sitting just under the old `ai` line, and the M5 change didn't move them because they were already below 0.65. They're held by luck of calibration, not by design. *What I'd do:* fix the same bias as #1 — signal one over-scores predictable human prose — rather than keep nudging thresholds, which only moves the cliff these writers are standing near. *Why I stopped:* same reason as #1; it needs a better signal one, not a better number.
+
+**3. Score spread (criterion 2) is still a miss — 0.234 vs the 0.3 I promised.** The weighted average pulls the clearly-AI paragraph down to 0.48 because its *style* signal read human, so the two ends sit only 0.234 apart. *What I'd do:* nothing that fights the false-positive cap. I could sharpen signal two or lower its weight to widen the gap, but that's the exact dial that protects the near-miss humans in #2 — widen the spread and I pull borderline writers back toward the `ai` line. *Why I stopped:* this isn't a bug, it's the central tension of the project showing up as a number. The spread and the false-positive safety are one dial read from two ends, and I chose the safe end on purpose.
+
+**Garbage inputs** (MF06 emoji, MF07 right-to-left script) still score `ai` with high confidence. They're nobody's writing, so they're last on the list — but they show the signals will confidently score pure noise. A "is this actually prose?" sanity check before scoring would catch them; I left it because it protects no real writer.
 
 **The trade I'd make if this ran for real:**
 
-<!-- Two sentences. Fewer wrong accusations means more AI text getting through.
-     Say which way you'd go and WHO PAYS FOR IT. -->
-
+I'd keep the `unsure` band wide and accept that more AI text slips through uncaught, because on a writing platform a missed detection is a small cost spread across the site while a wrong accusation is a large cost landed on one real person — often one of the plain, formal, or non-native writers signal one is already biased against. **The platform pays for that choice in content quality; the individual writer is the one it refuses to make pay.**
 
 
 <!-- ═════════════════════════════════════════════════════════════════════
