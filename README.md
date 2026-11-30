@@ -232,25 +232,19 @@ curl.exe "http://127.0.0.1:5000/content/2a596ef6e1c64ea8b0b2db8b89ac8f36"
 
 ## Rate Limiting
 
-**My limits:** ___ per minute, ___ per day
+**My limits:** 10 per minute, 200 per day.
 
-**Why those numbers and not others:**
-<!-- Think about two people: a real writer submitting their own work a few
-     times an hour, and a script sending a thousand variations to map your
-     thresholds. Your numbers have to be liveable for the first and hostile to
-     the second. -->
+**Why those numbers and not others:** A real writer submits their own work a handful of times an hour, so 10/minute and 200/day never get in their way. A script trying to map my thresholds fires hundreds of requests a minute and trips the 10/minute limit almost immediately. The two limits catch different attacks: the per-minute limit stops a burst, and the per-day limit stops a slow drip that deliberately stays under the minute cap.
 
-**What a caller counts as:** <!-- per address, or per creator_id? They fail
-differently — one script can look like a thousand callers, and one household
-can look like one. -->
+**What a caller counts as:** per `creator_id`, falling back to the caller's address when there's no `creator_id`. The attack this service fears is one account hammering `/submit` to map the bands, and per-creator counting stops exactly that. The trade: a shared address (a classroom, an office) isn't throttled as one caller, and an attacker who rotates `creator_id`s looks like many callers — which is precisely why the staff attack set gives every row its own `creator_id` and never trips the limit.
 
-**The run of status codes when I pushed past it:**
-
-<!-- python run_attacks.py --flood 15 -->
+**The run of status codes when I pushed past it** (15 submissions from one `creator_id`):
 
 ```
-
+200 200 200 200 200 200 200 200 200 200 429 429 429 429 429
 ```
+
+All five 429s were written to the audit log as `rejected` entries — a rejection that left no trace would be an attack I could never find.
 
 ---
 
