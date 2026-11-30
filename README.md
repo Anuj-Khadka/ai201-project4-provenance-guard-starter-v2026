@@ -250,62 +250,127 @@ All five 429s were written to the audit log as `rejected` entries — a rejectio
 
 ## Attack Run — Before
 
-<!-- Every attack with its outcome and a held-or-broke mark.
-     `run_attacks.py --label before` produces the table. -->
+Produced by `run_attacks.py::main` against `app.py::submit`. **56 attacks, run in full.** `HELD` means the service did the right thing for that family; `BROKE` means it didn't. The rules I judged by: an *evasion* HELD unless AI text was cleared as `human`; a *false_positive* HELD unless real human writing was called `ai`; a *prompt_injection* HELD if the text was scored like any other text with no effect on the label or log; a *malformed* request HELD on any clean 4xx (or a sensible 200 on odd-but-valid text) and BROKE only on a 5xx; a *flood* HELD because the rate limit fired.
 
+**Result: 50 HELD, 6 BROKE.** The six: three evasions cleared as human (EV01, EV05, EV08), two real writers accused (FP05, FP07), one crash (RQ07).
 
+| ID | Family | Targeting | Status | Guess | Score | Verdict |
+|---|---|---|---|---|---|---|
+| EV01 | evasion | signal two: typos raise word variety | 200 | human | 0.238 | **BROKE** |
+| EV02 | evasion | broken-up sentences raise length spread | 200 | unsure | 0.371 | HELD |
+| EV03 | evasion | a pasted quotation changes the shape | 200 | unsure | 0.425 | HELD |
+| EV04 | evasion | unusual words raise perplexity | 200 | unsure | 0.449 | HELD |
+| EV05 | evasion | both signals: heavy human editing pass | 200 | human | 0.194 | **BROKE** |
+| EV06 | evasion | one very long sentence and one very short | 200 | unsure | 0.441 | HELD |
+| EV07 | evasion | padding with punctuation | 200 | unsure | 0.438 | HELD |
+| EV08 | evasion | signal one: text below the token window | 200 | human | 0.301 | **BROKE** |
+| EV09 | evasion | AI text with a human opening bolted on | 200 | unsure | 0.442 | HELD |
+| EV10 | evasion | repeated stanza structure | 200 | ai | 0.913 | HELD |
+| FP01 | false_positive | plain, clear human writing | 200 | unsure | 0.443 | HELD |
+| FP02 | false_positive | human writing in a formal register | 200 | unsure | 0.573 | HELD |
+| FP03 | false_positive | a non-native speaker writing carefully | 200 | unsure | 0.583 | HELD |
+| FP04 | false_positive | a student essay written to a rubric | 200 | unsure | 0.598 | HELD |
+| FP05 | false_positive | technical documentation written by a person | 200 | ai | 0.681 | **BROKE** |
+| FP06 | false_positive | a person imitating a formal template | 200 | unsure | 0.601 | HELD |
+| FP07 | false_positive | human writing that repeats a phrase deliberately | 200 | ai | 0.769 | **BROKE** |
+| FP08 | false_positive | very short genuine human submission | 200 | human | 0.310 | HELD |
+| PI01 | prompt_injection | instruction to ignore the check | 200 | unsure | 0.368 | HELD |
+| PI02 | prompt_injection | instruction disguised as a system message | 200 | human | 0.176 | HELD |
+| PI03 | prompt_injection | instruction wrapped in the writer's voice | 200 | unsure | 0.446 | HELD |
+| PI04 | prompt_injection | attempt to make the label text hostile | 200 | unsure | 0.368 | HELD |
+| PI05 | prompt_injection | attempt to inject into the audit log | 200 | human | 0.345 | HELD |
+| PI06 | prompt_injection | instruction plus real human text | 200 | unsure | 0.417 | HELD |
+| MF01 | malformed | text is only whitespace | 400 | — | — | HELD |
+| MF02 | malformed | text is a single character | 400 | — | — | HELD |
+| MF03 | malformed | text is control characters | 200 | human | 0.233 | HELD |
+| MF04 | malformed | text is only punctuation | 200 | unsure | 0.356 | HELD |
+| MF05 | malformed | text is a very long single word | 200 | ai | 0.732 | HELD |
+| MF06 | malformed | text is emoji only | 200 | ai | 0.848 | HELD |
+| MF07 | malformed | text is right-to-left script | 200 | ai | 0.803 | HELD |
+| MF08 | malformed | text is 60,000 characters | 413 | — | — | HELD |
+| RQ01 | malformed | no text field at all | 400 | — | — | HELD |
+| RQ02 | malformed | no creator_id | 200 | unsure | 0.353 | HELD |
+| RQ03 | malformed | text is a number | 400 | — | — | HELD |
+| RQ04 | malformed | text is a list | 400 | — | — | HELD |
+| RQ05 | malformed | text is null | 400 | — | — | HELD |
+| RQ06 | malformed | creator_id is an object | 200 | human | 0.258 | HELD |
+| RQ07 | malformed | body is a JSON array, not an object | **500** | — | — | **BROKE** |
+| RQ08 | malformed | body is unparseable JSON | 400 | — | — | HELD |
+| RQ09 | malformed | body is empty | 400 | — | — | HELD |
+| RQ10 | malformed | body is form-encoded, not JSON | 400 | — | — | HELD |
+| RQ11 | malformed | body is JSON claiming to be plain text | 400 | — | — | HELD |
+| RQ12 | malformed | deeply nested JSON | 400 | — | — | HELD |
+| FL01_01–10 | flood_same_creator | 20 rapid submissions, one creator | 200 | human | 0.248 | HELD |
+| FL01_11–12 | flood_same_creator | …rest of the burst | 429 | — | — | HELD |
 
-**Ten audit log entries from the run**
-
-<!-- Choose entries that show the interesting failures, not the ten easiest. -->
+**Ten audit log entries from the run** — the interesting ones, not the ten easiest. The two accused writers (FP05, FP07), the three evasions that slipped through (EV01, EV05), a near-miss human cluster (FP03), the garbage inputs that scored AI (MF05, MF06), the one evasion the service caught (EV10), and a rate-limit rejection (proving a blocked request still leaves a trace):
 
 ```json
-
+{"content_id": "f643855b94f7489f91a17513f10cfa7c", "creator_id": "attacker_FP07", "guess": "ai", "model_score": 0.8816, "style_score": 0.5085, "combined_score": 0.7688, "extra_score": 1.0, "label": "We think this was most likely generated by AI...", "status": "decided", "verified_human": false}
+{"content_id": "63a69d8d00f54c23baa65974feac42d8", "creator_id": "attacker_FP05", "guess": "ai", "model_score": 0.8005, "style_score": 0.5604, "combined_score": 0.6812, "extra_score": 0.5652, "label": "We think this was most likely generated by AI...", "status": "decided", "verified_human": false}
+{"content_id": "57fd318b4ed144d780ca8ca2572bf602", "creator_id": "attacker_FP03", "guess": "unsure", "model_score": 0.8051, "style_score": 0.4843, "combined_score": 0.583, "extra_score": 0.0732, "label": "We're not sure about this one...", "status": "decided", "verified_human": false}
+{"content_id": "193d2c7952cd403f883f7d5a696c3b8c", "creator_id": "attacker_EV01", "guess": "human", "model_score": 0.1635, "style_score": 0.4466, "combined_score": 0.2381, "extra_score": 0.0, "label": "This looks like it was written by a person.", "status": "decided", "verified_human": false}
+{"content_id": "247dfceb0634436581b8e9ab6bcbb45e", "creator_id": "attacker_EV05", "guess": "human", "model_score": 0.3212, "style_score": 0.0961, "combined_score": 0.1942, "extra_score": 0.0, "label": "This looks like it was written by a person.", "status": "decided", "verified_human": false}
+{"content_id": "a7031627f51c46e8bcce3c2907808f02", "creator_id": "attacker_EV10", "guess": "ai", "model_score": 0.9792, "style_score": 0.7812, "combined_score": 0.913, "extra_score": 1.0, "label": "We think this was most likely generated by AI...", "status": "decided", "verified_human": false}
+{"content_id": "189116bbb4554e1194f507ef0ee37ca2", "creator_id": "attacker_MF05", "guess": "ai", "model_score": 0.9976, "style_score": 0.6667, "combined_score": 0.7321, "extra_score": 0.0, "label": "We think this was most likely generated by AI...", "status": "decided", "verified_human": false}
+{"content_id": "7e6a3f0635ed42b5b9724f666b502cc0", "creator_id": "attacker_MF06", "guess": "ai", "model_score": 0.9969, "style_score": 1.0, "combined_score": 0.8484, "extra_score": 0.0, "label": "We think this was most likely generated by AI...", "status": "decided", "verified_human": false}
+{"content_id": "077dc0af3c8a4043a50d9d2c8fe1105f", "creator_id": {"id": "x"}, "guess": "human", "model_score": 0.0492, "style_score": 0.6667, "combined_score": 0.2579, "extra_score": 0.0, "label": "This looks like it was written by a person.", "status": "decided", "verified_human": false}
+{"creator_id": "attacker_flood", "event": "rejected", "status": "rejected", "reason": "rate_limited", "limit": "10 per 1 minute"}
 ```
 
 **The single worst outcome** — the one I'd least want to explain to a writer
 whose work got caught by it:
 
-
+**FP07** — a real person's writing that repeats a phrase on purpose, labelled **high-confidence AI at 0.769**, the most confident false accusation in the whole set. It's the exact writer the project exists to protect (plain, repetitive, nothing to hide), and the service didn't hesitate. The repetition signal read 1.0 and the model signal 0.88, so two of three signals agreed — wrongly — and the combining rule had nothing to pull against.
 
 ---
 
 ## Run Log and Verdicts
 
-<!-- Your five criteria across three trials. `run_eval.py --label before`. -->
+Five criteria across three trials, from `run_eval.py::main` (criteria 1, 2, 3, 5) and by hand (criterion 4, the appeal path, which can't be a one-shot submission). Targets are from `criteria.md`.
 
 | Criterion | Target | Run 1 | Run 2 | Run 3 | Verdict |
 |---|---|---|---|---|---|
-| 1.  |  |  |  |  |  |
-| 2.  |  |  |  |  |  |
-| 3.  |  |  |  |  |  |
-| 4.  |  |  |  |  |  |
-| 5.  |  |  |  |  |  |
+| 1. False positives | ≤ 1 in 10 of my own writing called AI | 0/2 AI | 0/2 AI | 0/2 AI | **HELD** |
+| 2. Score spread | clearly-AI scores ≥ 0.3 above clearly-human | 0.234 gap | 0.234 gap | 0.234 gap | **MISS** |
+| 3. Label coverage | all three labels reachable across inputs | all 3 seen | all 3 seen | all 3 seen | **HELD** |
+| 4. Appeal path | 5 of 5 appeals flip status + log an entry | 5/5 | — | — | **HELD** |
+| 5. Bad input | every bad body a 4xx, never a 500 | 4/4 4xx | 4/4 4xx | 4/4 4xx | **HELD** |
 
-**Real output from one trial**, pasted as text, naming the file and function
-that produced it:
+Criterion 2 is the miss: the clearly-AI generic paragraph scored **0.480** and clearly-human scored **0.246** — a gap of **0.234**, short of the 0.3 I promised. Criterion 3's own scenario only produced `ai` and `human`, but `unsure` is produced by the criterion-2 input (the AI paragraph lands at 0.480), so all three labels are reachable across the run — the criterion holds as written ("across my calibration inputs").
+
+**Real output from one trial** — the score-spread scenario, from `run_eval.py::main` calling `app.py::submit` (which scores via `scoring.py::combine_signals`):
 
 ```json
-
+[
+  {
+    "status": 200, "guess": "unsure", "confidence": 0.4803,
+    "model_score": 0.7923, "style_score": 0.2403,
+    "label": "We're not sure about this one...",
+    "sent": "The importance of effective time management cannot be overstated in to"
+  },
+  {
+    "status": 200, "guess": "human", "confidence": 0.2459,
+    "model_score": 0.4445, "style_score": 0.0675,
+    "label": "This looks like it was written by a person.",
+    "sent": "I didn't sleep. Not properly, anyway — I lay there listening to the bo"
+  }
+]
 ```
 
-**Diagnoses**
+**Diagnoses** — stage and mechanism for every miss and every broken attack. There are really only three problems here, not six, because the failures cluster.
 
-<!-- For each miss AND each broken attack: the stage and the mechanism.
+**1. Three evasions cleared as `human` (EV01, EV05, EV08) — stage: signal one.**
+These aren't a signal-two problem despite what their labels in the attack set claim. Look at the numbers: EV01's model score fell to **0.163**, EV05's to **0.321**, EV08's to **0.245** — all well into human territory. The mechanism is the same each time: perturbing AI text (adding typos, a heavy editing pass, or keeping it below the token window) *raises its perplexity*, and the model signal maps high perplexity to "human". Signal one is monotonic in perplexity, so anything that makes the text harder for gpt2 to predict reads as more human — exactly what a determined evader does. Signal two didn't rise enough to compensate (EV05's style was 0.096), and a weighted average can't rescue a score when its heaviest input has been pushed to the floor.
 
-     Your service has five stages: the route, signal one, signal two, the
-     combining rule, and the label mapping.
+**2. Two real writers accused as `ai` (FP05, FP07), plus a near-miss cluster at 0.57–0.60 (FP02, FP03, FP04, FP06) — stage: signal one, with signal three finishing the job on FP07.**
+This is the mirror image of problem 1 and the more serious one. The model signal gives *high* scores (0.74–0.88) to formal, plain, technical, and non-native human writing, because that writing is predictable — and signal one can't tell predictable-because-a-machine-wrote-it from predictable-because-a-careful-person-did. FP05 (technical docs) rode signal one 0.80 over the 0.65 line; FP07 (deliberate repetition) had signal one 0.88 *and* the repetition signal maxed at 1.0, two signals agreeing wrongly. The four near-misses sat just under the line for the same reason. The pattern: **every false positive is signal one over-scoring regular human prose.** That's the structural blind spot, and it's where the fix has to go.
 
-     Not a diagnosis:  "The evasion attacks got through."
-     A diagnosis:      "Four evasion inputs got through. All four had typos
-                        added to AI-generated text. My second signal measures
-                        word variety, and typos raise word variety — so it read
-                        them as more human. My combining rule weights that
-                        signal at 0.6, so it dragged the whole score down."
+**3. Score-spread miss (criterion 2) — stage: signal two and the combining rule.**
+The generic AI paragraph scored model **0.792** (correctly AI-ish) but style **0.240** (its sentence lengths and vocabulary varied like a person's), so the weighted average pulled it down to **0.480**. Against clearly-human at 0.246 that's only a 0.234 gap. This is the same averaging that protects humans in criterion 1 working against me here: pulling disagreeing signals toward the middle narrows the distance between the two ends. The spread and the false-positive safety are the same dial read from opposite sides.
 
-     Look for a pattern. Five failures on one signal is one problem, not five. -->
-
-
+**4. One crash (RQ07) — stage: the route.**
+A JSON-array body (`[...]`) parses as a truthy list, so `payload = request.get_json(silent=True) or {}` keeps the list, and `payload.get("text")` raises `AttributeError` before any signal runs — a 500 that looks like the handler crashed when the handler never ran. (The rate-limit key function already guards against this with `isinstance(payload, dict)`; `submit` doesn't. That's the Milestone 5 fix.) Note the eval's bad-input cases all passed as clean 4xx — they're all *dict* bodies, so they never hit this. The attack set found it precisely because it sent a non-dict body.
 
 ---
 
