@@ -46,6 +46,11 @@ DETECTOR_MODEL = os.getenv("AI201_DETECTOR_MODEL", "gpt2")
 # 300 words, which is enough for the signal to mean something.
 DETECTOR_MAX_TOKENS = 400
 
+# The longest submission /submit will score. Past this it returns a 4xx rather
+# than feeding a huge payload to the model — this is the "oversized" half of the
+# bad-input criterion. 50k chars is well above any real essay.
+MAX_TEXT_CHARS = int(os.getenv("AI201_MAX_TEXT_CHARS", "50000"))
+
 
 # ─── Scoring (Milestone 4) ───────────────────────────────────────────────────
 # How much each signal counts toward the combined score.

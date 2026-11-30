@@ -199,17 +199,68 @@ def submit():
     what should this do when `text` is missing, empty, or enormous? A crash on
     a malformed input is one of the most common real failures there is.
     """
-    payload = request.get_json(silent=True) or {}
+    import detector
 
-    # TODO: delete this and build the route.
+    payload = request.get_json(silent=True) or {}
+    text = payload.get("text")
+    creator_id = payload.get("creator_id")
+    if not isinstance(creator_id, str) or not creator_id.strip():
+        creator_id = "anonymous"
+
+    # ── Input contract (criterion 5) ──────────────────────────────────────────
+    # A malformed request is a clear 4xx, never a 500. Decide this here so the
+    # attack set can't decide it for us next unit.
+    if not isinstance(text, str) or not text.strip():
+        return jsonify({
+            "error": "bad_request",
+            "message": "Field 'text' is required and must be a non-empty string.",
+        }), 400
+    if len(text) > config.MAX_TEXT_CHARS:
+        return jsonify({
+            "error": "bad_request",
+            "message": f"Text is too long ({len(text)} chars); the limit is "
+                       f"{config.MAX_TEXT_CHARS}.",
+        }), 413
+
+    # ── Signal one — the model signal (Milestone 3) ───────────────────────────
+    # Signal two, the combined confidence, and the real label arrive in
+    # Milestones 4 and 5. For now the real model score goes in and the rest are
+    # honest placeholders.
+    try:
+        model_score = detector.model_signal(text)
+    except detector.DetectorUnavailable as exc:
+        return jsonify({"error": "detector_unavailable", "message": str(exc)}), 503
+    except ValueError as exc:
+        # e.g. text too short for the model to score — still a bad request.
+        return jsonify({"error": "bad_request", "message": str(exc)}), 400
+
+    style_score = None          # Milestone 4
+    confidence = None           # Milestone 4 — scoring.combine_signals
+    guess = "pending"           # Milestone 5
+    label = "PLACEHOLDER — the real label arrives in Milestone 5"
+
+    content_id = uuid.uuid4().hex
+
+    # ── The decision goes in the log, every time ──────────────────────────────
+    audit.log_decision(
+        content_id=content_id,
+        creator_id=creator_id,
+        guess=guess,
+        model_score=model_score,
+        style_score=style_score,
+        combined_score=confidence,
+        label=label,
+        status="decided",
+    )
+
     return jsonify({
-        "error": "not_implemented",
-        "message": "POST /submit isn't built yet — see the TODO in app.py.",
-        "you_sent": {
-            "text_length": len(payload.get("text", "")),
-            "creator_id": payload.get("creator_id"),
-        },
-    }), 501
+        "content_id": content_id,
+        "guess": guess,
+        "confidence": confidence,
+        "label": label,
+        "model_score": model_score,
+        "style_score": style_score,
+    })
 
 
 @app.post("/appeal")
