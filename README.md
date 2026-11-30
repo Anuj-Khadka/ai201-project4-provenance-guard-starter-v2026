@@ -40,8 +40,6 @@
      Six or seven steps — this is the trace you wrote in Milestone 1. -->
 
 
-## What This Does
-
 1. A writer's site sends a POST request to `/submit` with a JSON body containing the `text` and a `creator_id`.
 2. The handler reads those two fields and checks the text is usable. If the text is missing, empty, or far too long, it rejects the request with a clear error instead of crashing or scoring garbage.
 3. Signal one (`detector.model_signal`) scores the text for how *predictable* it is — a 0–1 number where higher means more likely AI.
@@ -78,21 +76,7 @@
 
 **What it can't see:** It can't read. It has no idea what the text *says*, only its shape. Anything that changes shape without changing substance — added typos, sentences broken up, a pasted quotation — moves the score, and all of that is cheap to do on purpose.
 
-### Signal one — the model signal
 
-**What it measures:**
-
-**Why that might differ between human and AI writing:**
-
-**What it can't see:**
-
-### Signal two — the style signal
-
-**What it measures:**
-
-**Why that might differ between human and AI writing:**
-
-**What it can't see:**
 
 ### The combining rule
 
