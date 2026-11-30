@@ -40,7 +40,17 @@
      Six or seven steps — this is the trace you wrote in Milestone 1. -->
 
 
+## What This Does
 
+1. A writer's site sends a POST request to `/submit` with a JSON body containing the `text` and a `creator_id`.
+2. The handler reads those two fields and checks the text is usable. If the text is missing, empty, or far too long, it rejects the request with a clear error instead of crashing or scoring garbage.
+3. Signal one (`detector.model_signal`) scores the text for how *predictable* it is — a 0–1 number where higher means more likely AI.
+4. Signal two (`stylometry.style_signal`) scores the text on measurable *style* — sentence-length spread, word variety, and punctuation density.
+5. `scoring.combine_signals` merges the two scores into a single confidence number.
+6. `scoring.score_to_label` turns that confidence into a plain-English label a reader can understand.
+7. The decision is written to the audit log (`logs/audit.jsonl`) with a `content_id`, and the response returns the label plus **both** signal scores (`model_score` and `style_score`) — because the next unit's tools read those two numbers straight off the response to diagnose where a mistake happened.
+
+**If a human is wrongly flagged:** they get a label and confidence like anyone else, but every decision carries a `content_id`. They can POST that id to `/appeal` with their reasoning, which moves the item to `under_review` and records their side in the same log — so a wrong accusation always has a way back.
 ---
 
 ## Signals and Scoring
@@ -50,6 +60,23 @@
 
      The blind spot is not optional. If you can't name it you don't understand
      the signal yet — and unit 8's attack set is built out of blind spots. -->
+
+
+### Signal one — the model signal
+
+**What it measures:** How predictable the text is to a small local language model (gpt2), via *perplexity*. Low perplexity (text the model finds unsurprising) maps to a high AI score.
+
+**Why that might differ between human and AI writing:** A language model writes by repeatedly picking a likely next word, so AI text tends to be text a model finds easy to predict. Human writing wanders more — odd word choices, abrupt turns, the specific over the typical.
+
+**What it can't see:** Predictability is not authorship. It penalizes plain, common-word, short-sentence writing — a second-language writer, a younger writer, anyone writing simply on purpose — scoring them about as machine-like as real machine text. It also reads dense, ornate prose as *human*, because rare words are exactly what the model fails to predict. So the writers it's most likely to accuse are the ones with the least room to argue back.
+
+### Signal two — the style signal
+
+**What it measures:** The measurable shape of the text, independent of meaning — the spread of sentence lengths, the ratio of unique words to total words, and punctuation density.
+
+**Why that might differ between human and AI writing:** AI text often falls into more even, uniform rhythms — similar sentence lengths and vocabulary churn — where human writing varies more unevenly.
+
+**What it can't see:** It can't read. It has no idea what the text *says*, only its shape. Anything that changes shape without changing substance — added typos, sentences broken up, a pasted quotation — moves the score, and all of that is cheap to do on purpose.
 
 ### Signal one — the model signal
 
