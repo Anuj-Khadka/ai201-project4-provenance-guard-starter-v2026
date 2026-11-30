@@ -49,6 +49,7 @@
 7. The decision is written to the audit log (`logs/audit.jsonl`) with a `content_id`, and the response returns the label plus **both** signal scores (`model_score` and `style_score`) — because the next unit's tools read those two numbers straight off the response to diagnose where a mistake happened.
 
 **If a human is wrongly flagged:** they get a label and confidence like anyone else, but every decision carries a `content_id`. They can POST that id to `/appeal` with their reasoning, which moves the item to `under_review` and records their side in the same log — so a wrong accusation always has a way back.
+
 ---
 
 ## Signals and Scoring
