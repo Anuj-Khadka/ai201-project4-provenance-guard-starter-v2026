@@ -199,7 +199,11 @@ def submit():
     what should this do when `text` is missing, empty, or enormous? A crash on
     a malformed input is one of the most common real failures there is.
     """
+    import credentials
     import detector
+    import scoring
+    import signal3
+    import stylometry
 
     payload = request.get_json(silent=True) or {}
     text = payload.get("text")
@@ -222,10 +226,7 @@ def submit():
                        f"{config.MAX_TEXT_CHARS}.",
         }), 413
 
-    # ── Signal one — the model signal (Milestone 3) ───────────────────────────
-    # Signal two, the combined confidence, and the real label arrive in
-    # Milestones 4 and 5. For now the real model score goes in and the rest are
-    # honest placeholders.
+    # ── Three signals, combined, then labelled (Milestones 4 & 5) ─────────────
     try:
         model_score = detector.model_signal(text)
     except detector.DetectorUnavailable as exc:
@@ -234,10 +235,11 @@ def submit():
         # e.g. text too short for the model to score — still a bad request.
         return jsonify({"error": "bad_request", "message": str(exc)}), 400
 
-    style_score = None          # Milestone 4
-    confidence = None           # Milestone 4 — scoring.combine_signals
-    guess = "pending"           # Milestone 5
-    label = "PLACEHOLDER — the real label arrives in Milestone 5"
+    style_score = stylometry.style_signal(text)
+    extra_score = signal3.repetition_signal(text)        # stretch: third signal
+    confidence = scoring.combine_signals(model_score, style_score, extra_score)
+    guess, label = scoring.score_to_label(confidence)
+    verified = credentials.is_verified(creator_id)       # stretch: verified-human badge
 
     content_id = uuid.uuid4().hex
 
@@ -251,6 +253,8 @@ def submit():
         combined_score=confidence,
         label=label,
         status="decided",
+        extra_score=extra_score,
+        verified_human=verified,
     )
 
     return jsonify({
@@ -260,6 +264,8 @@ def submit():
         "label": label,
         "model_score": model_score,
         "style_score": style_score,
+        "extra_score": extra_score,
+        "verified_human": verified,
     })
 
 
@@ -283,14 +289,39 @@ def appeal():
     to the person on the other end. It's the only thing standing between a
     wrong accusation and nothing at all.
     """
-    payload = request.get_json(silent=True) or {}
+    import credentials
 
-    # TODO: delete this and build the route.
+    payload = request.get_json(silent=True) or {}
+    content_id = payload.get("content_id")
+    reasoning = payload.get("reasoning")
+
+    if not isinstance(content_id, str) or not content_id.strip():
+        return jsonify({"error": "bad_request", "message": "Field 'content_id' is required."}), 400
+
+    entries = audit.entries_for(content_id)
+    if not entries:
+        return jsonify({
+            "error": "not_found",
+            "message": f"No decision found for content_id '{content_id}'.",
+        }), 404
+
+    creator_id = entries[0].get("creator_id", "unknown")
+    audit.log_appeal(
+        content_id=content_id,
+        creator_id=creator_id,
+        reasoning=reasoning if isinstance(reasoning, str) else "",
+    )
+    # Stretch — appealing is a deliberate human act, so it earns the
+    # verified-human credential for this creator from here on.
+    credentials.verify(creator_id)
+
     return jsonify({
-        "error": "not_implemented",
-        "message": "POST /appeal isn't built yet — see the TODO in app.py.",
-        "you_sent": payload,
-    }), 501
+        "content_id": content_id,
+        "status": "under_review",
+        "verified_human": True,
+        "message": "Your appeal has been recorded. A person will review it, and "
+                   "your account now carries a verified-human badge.",
+    })
 
 
 # ── Already works ─────────────────────────────────────────────────────────────
@@ -308,6 +339,25 @@ def get_log():
     limit = request.args.get("limit", type=int)
     entries = audit.read_entries(limit=limit)
     return jsonify({"count": len(entries), "entries": entries})
+
+
+@app.get("/content/<content_id>")
+def content(content_id):
+    """
+    The full audit trail for one content_id. ← stretch
+
+        curl http://127.0.0.1:5000/content/<id>
+    """
+    import credentials
+
+    entries = audit.entries_for(content_id)
+    if not entries:
+        return jsonify({"error": "not_found", "message": f"No content with id '{content_id}'."}), 404
+    return jsonify({
+        "content_id": content_id,
+        "verified_human": credentials.is_verified(entries[0].get("creator_id")),
+        "entries": entries,
+    })
 
 
 def main():
