@@ -464,3 +464,65 @@ I'd keep the `unsure` band wide and accept that more AI text slips through uncau
 ---
 
 📖 **How to run this project: [RUNNING.md](RUNNING.md)**
+
+<!-- ═══════════════════════ UNIT 9 — THE CAPSTONE ═══════════════════════
+     Build + test, both this unit. Nine sections, each a BOLD label (not a
+     ### heading), so they don't collide with the earlier project's sections
+     of the same name (The Improvement, What's Still Broken, How I Used AI,
+     Run Log and Verdicts). -->
+
+## Capstone
+
+**What This Extends**
+
+The system I'm extending is **Provenance Guard** — my Unit 7–8 project, in this same repository. It takes a piece of text, scores it human-vs-AI with three signals, labels it, logs the decision, and lets a writer appeal.
+
+What's new in the capstone is an **operational layer** around that working system — the part that was never there when it only ran in my editor:
+
+- **Per-request instrumentation.** Every `/submit` now records how long it took (`duration_ms`) and a privacy-safe fingerprint of the input (its length and a hash — never the submitted text, which this project deliberately never stores), on top of the scores and label it already logged.
+- **A measured cost/latency profile.** A small harness runs the system repeatedly and reports what one run actually costs — in **seconds of compute**, because the detector is a local gpt2 model with no API bill — including the cold-start (first request, model load) versus warm-request split.
+- **A documented, reproducible run path** (`RUNNING.md`) that a stranger can start from a clean checkout.
+
+Everything the system did before still works unchanged; the extension wraps it, it doesn't rewrite it.
+
+**The Shape**
+
+**Shape A — deploy and instrument.** The job is the operational layer: a run path that isn't my editor, structured logging around every run, and the numbers that come out of it. I picked A because instrumentation is required in all three shapes anyway, and Provenance Guard's audit log is already structured JSONL — so the honest, bounded extension is to finish the instrumentation (latency + input fingerprint), make the run reproducible, and measure the cost, rather than bolt on a new feature.
+
+Run path: **Path B — local with logs.** This is not a compromise. The detector loads a ~550 MB gpt2 model into memory; the free hosting tier this course uses gives 512 MB, which cannot hold it. So the system runs locally from a single documented command, with a committed record of it actually running.
+
+*Out of scope — things I considered and deliberately cut:*
+- **Not hosting it (no Path A).** The local model rules out the free tier; chasing a paid host is not what this unit teaches.
+- **Not touching the signals, scoring, or thresholds.** Detection quality was Unit 8's work. The capstone is the operational layer; changing how the system *decides* would be a different project and would muddy what "the extension" even is.
+- **Not adding a new capability or endpoint (that would be Shape C), and no UI.** One shape, one bounded job.
+
+**Running It**
+
+Path B (local with logs). The exact start command and environment are in [RUNNING.md](RUNNING.md).
+
+<!-- filled in Milestone 3 -->
+
+**Instrumentation**
+
+<!-- filled in Milestone 3: what each log record holds + ten entries + a failed run -->
+
+**What It Costs**
+
+<!-- filled in Milestones 3 & 7: measured per-run cost, method, and the 100-a-day arithmetic -->
+
+**Run Log and Verdicts**
+
+<!-- filled in Milestones 5 & 6: five criteria x three trials, MET/MISSED, stage + mechanism per miss -->
+
+**The Improvement**
+
+<!-- filled in Milestone 6: the change, why, and the second run log -->
+
+**What's Still Broken**
+
+<!-- filled in Milestone 7: each remaining miss, why I stopped, the one thing I'd do first -->
+
+**How I Used AI**
+
+<!-- filled in Milestone 7: two specific moments -->
+
