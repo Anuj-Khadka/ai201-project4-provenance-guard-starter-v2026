@@ -42,61 +42,61 @@ Two things worth knowing before you pick numbers:
   a **miss**.
 
 ---
-## 1.
+## 1. False positives
 
-<!-- Your criterion. It must name a number. -->
-
-
+Of 10 pieces I wrote entirely myself, at most **1** is labelled `high-confidence AI`.
 
 **Why this target:**
+
+On a writing site the expensive mistake is one-sided: wrongly accusing a real author costs that person far more than letting some AI text slip through. Signal one scores on predictability, not authorship, so it is structurally biased against plain, common-word, second-language, or younger writers — the people least able to argue back. Capping false positives at 1 in 10 forces my thresholds to protect those writers first.
 
 
 
 ---
 
-## 2.
+## 2. Score spread
 
-<!-- Your criterion. -->
-
-
+Across my calibration inputs, clearly-AI text scores at least **0.3** higher on the combined 0–1 confidence than clearly-human text.
 
 **Why this target:**
+
+If the two ends don't separate, the "unsure" middle is meaningless and the whole score is theatre. I set the gap at 0.3 rather than something wider because signal one runs a stochastic model and, by its own blind spot, plain human writing can score deceptively high — promising a gap I can't hold across three trials would be dishonest.
 
 
 
 ---
 
-## 3.
+## 3. Label coverage
 
-<!-- Your criterion. -->
-
-
+Across my calibration inputs, each of the three labels (`high-confidence human`, `unsure`, `high-confidence AI`) is produced at least **once**.
 
 **Why this target:**
+
+A label that never fires is a gap in my score ranges masquerading as working code. Proving all three are reachable shows my `score_to_label` ranges actually cover 0–1 with no dead band — exactly the hole `scoring.label_ranges()` exists to catch.
 
 
 
 ---
 
-## 4.
+## 4. The appeal path
 
-<!-- Your criterion. -->
-
-
+Every appeal submitted against a valid `content_id` flips that item's status to `under_review` and writes an appeal entry to the audit log — in **5 of 5** attempts.
 
 **Why this target:**
+
+The appeal is the only recourse a wrongly-flagged human has, so it must be reliable, not best-effort. It touches no model, so there is no excuse for flakiness — 5 of 5 is the honest bar. A single silent failure (a typo'd id that looks like a dead endpoint) is exactly the failure mode the brief warns eats an hour.
 
 
 
 ---
 
-## 5.
+## 5. Bad input
 
-<!-- Your criterion. -->
-
-
+Submitting missing, empty, or oversized `text` returns a clear 4xx error with a message — never a 500 or an unhandled crash — for all **3** bad-input cases.
 
 **Why this target:**
+
+A crash on malformed input is one of the most common real failures there is, and Unit 8's attack set pokes exactly here. Failing with a clear 4xx keeps a bad request from looking like a broken service, and forces me to decide the route's input contract now rather than discovering it mid-attack.
 
 
 
