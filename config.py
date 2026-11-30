@@ -60,7 +60,10 @@ MAX_TEXT_CHARS = int(os.getenv("AI201_MAX_TEXT_CHARS", "50000"))
 # decide, it goes here.
 
 WEIGHT_MODEL_SIGNAL = 0.5
-WEIGHT_STYLE_SIGNAL = 0.5
+WEIGHT_STYLE_SIGNAL = 0.35
+# Stretch third signal (signal3.py). Lightest weight — it has the least to go on,
+# especially on short text, so it only nudges the result.
+WEIGHT_EXTRA_SIGNAL = 0.15
 
 
 # ─── Thresholds (Milestone 5) ────────────────────────────────────────────────
