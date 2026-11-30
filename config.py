@@ -80,7 +80,13 @@ WEIGHT_EXTRA_SIGNAL = 0.15
 # that decide who pays for it.
 
 HUMAN_THRESHOLD = 0.35
-AI_THRESHOLD = 0.65
+# Unit 8 improvement: raised from 0.65 to 0.78. The before-run accused two real
+# writers (FP05 at 0.681, FP07 at 0.769) — both human writing whose only crime
+# was being predictable. Nothing a real writer does should be called AI below
+# 0.78 here. The trade (see README "The Improvement"): genuine AI text landing
+# in 0.65–0.78 now reads "unsure" instead of "ai", so more AI slips through
+# uncaught. On a writing site that's the cheaper mistake.
+AI_THRESHOLD = 0.78
 
 # ⚠️ One thing that catches people out in Milestone 5. A weighted average can
 # only land between its two inputs — so while `style_signal` is still the stub

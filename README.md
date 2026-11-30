@@ -376,22 +376,38 @@ A JSON-array body (`[...]`) parses as a truthy list, so `payload = request.get_j
 
 ## The Improvement
 
-**What I changed:**
+**What I changed:** Two things, in `config.py` and `app.py`.
 
-**Which diagnosis pointed at it:**
+1. **Raised `AI_THRESHOLD` from 0.65 to 0.78** (`config.py`). The `ai` label now needs a combined score of 0.78, not 0.65 — which widens the `unsure` band upward.
+2. **Guarded the request body in `submit()`** (`app.py`): `payload = request.get_json(silent=True)` followed by an `isinstance(payload, dict)` check that returns a 400 for a non-object body, instead of letting `payload.get("text")` raise and crash to a 500.
+
+**Which diagnosis pointed at it:** Diagnosis **2** (every false positive is signal one over-scoring regular human prose) drove the threshold change — the two accused writers scored 0.681 and 0.769, so lifting the line to 0.78 is the smallest move that clears both. Diagnosis **4** (the route crashes on a non-object body) drove the guard. I deliberately did *not* touch the signals or their weights: the bias lives in signal one, but re-weighting would move every score and risk the false-positive cap that criterion 1 already holds. The threshold is the one dial that changes only the labelling, where the false-positive decision is supposed to be made.
 
 ### Attack Run — After
 
-<!-- Same format. `run_attacks.py --label after` -->
+Same set, same harness, `run_attacks.py --set attack_set --label after` — report in `results/attack_run_2026-11-30_0119_after.md`.
 
+| | Before | After |
+|---|---|---|
+| Auto-marked BROKE (5xx) | 1 (RQ07) | **0** |
+| Total BROKE (my verdicts) | 6 | **3** |
+| False positives (`ai` on real writing) | FP05 (0.681), FP07 (0.769) | **none** |
+| Evasions cleared as `human` | EV01, EV05, EV08 | EV01, EV05, EV08 (unchanged) |
 
+The three rows that changed:
 
-**Did it help, and how do I know:**
+```
+             BEFORE                      AFTER
+RQ07   500 — crash          →    400 — "body must be a JSON object"
+FP05   ai    (0.681)        →    unsure (0.681)
+FP07   ai    (0.769)        →    unsure (0.769)
+```
 
-<!-- Widening the unsure band usually fixes one problem and creates another.
-     Reporting that trade honestly is worth full credit. -->
+(One garbage input, MF05 "a very long single word" at 0.732, also moved `ai → unsure` — harmless collateral, since it isn't anyone's writing.)
 
+**Did it help, and how do I know:** Yes. BROKE went from 6 to 3. The crash is gone — RQ07 is a clean 400, and the auto-BROKE count is 0. Both real writers who were accused (FP05, FP07) now get `unsure` instead of `ai`: the scores are identical (0.681, 0.769 — I changed where the line sits, not what the signals say), but they're no longer on the wrong side of it. The appeal path they'd have needed is still there, but now they don't need it.
 
+The trade, honestly: **widening the band costs detections.** Any genuine AI text that scores between 0.65 and 0.78 now comes back `unsure` instead of `ai` — the service declines to call it, and it slips through uncaught. On *this* attack set nothing genuinely-AI landed in that band (the one caught evasion, EV10, scored 0.913, and the sample-run AI 0.983, both still `ai`), so the change looks almost free here — but that's a property of the set, not a guarantee. In production the band would catch real AI and let it pass. I'd make that trade anyway: on a writing site a missed AI detection costs the platform a little, and a wrong accusation costs a real person a lot. **The platform pays for this change, not the writer** — which is the whole point of the project.
 
 ---
 

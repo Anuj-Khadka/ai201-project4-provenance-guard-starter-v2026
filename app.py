@@ -205,7 +205,16 @@ def submit():
     import signal3
     import stylometry
 
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    # A body that parses as JSON but isn't an object — a bare list, string or
+    # number — has no .get, so `payload.get("text")` would raise AttributeError
+    # BEFORE any signal runs and turn a malformed request into a 500 (this was
+    # RQ07 in the before-run). A non-object body is a bad request, full stop.
+    if not isinstance(payload, dict):
+        return jsonify({
+            "error": "bad_request",
+            "message": "Request body must be a JSON object.",
+        }), 400
     text = payload.get("text")
     creator_id = payload.get("creator_id")
     if not isinstance(creator_id, str) or not creator_id.strip():
