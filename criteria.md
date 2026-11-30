@@ -132,3 +132,69 @@ A crash on malformed input is one of the most common real failures there is, and
      A number you missed stays where it is, gets diagnosed, and gets a fix
      attempted. That's where the points are.
      ───────────────────────────────────────────────────────────────────────── -->
+
+---
+
+# Capstone criteria (Unit 9)
+
+Five criteria for the capstone extension — the **operational layer** (run path,
+structured instrumentation, and the cost/latency numbers) added to Provenance
+Guard. Written before any capstone results were produced. All five are about the
+extension, not the detector that already worked; criterion 4 is about the bad
+path.
+
+## 1. Cold-start response time
+
+Every `/submit` returns within **5 seconds**, including the first request after
+the service starts — **10 of 10** requests in a fresh-start session.
+
+**Why this target:** A writer who waits more than about five seconds for a
+verdict assumes the thing is broken. I count *any* request, not just warm ones,
+because the person who hits a just-started service is a real user and a
+ten-second wait is a real failure to them — not an excuse I get to wave away.
+Measuring warm-only would hide exactly the cost this criterion exists to catch.
+
+## 2. Warm latency
+
+Once the model is resident, `/submit` returns in under **100 ms** end-to-end
+(the server's own `duration_ms`) in at least **9 of 10** warm requests.
+
+**Why this target:** This isolates the steady-state cost from the one-time
+load. 100 ms is the ceiling for a verdict that feels instant to a person; I
+allow 1 in 10 over it because the detector runs a model and timing wobbles, and
+promising 10 of 10 on a stochastic path would be dishonest.
+
+## 3. Logging completeness
+
+Every run writes exactly one record to `logs/audit.jsonl` carrying all the
+fields it is supposed to — timestamp, input fingerprint, output, and
+`duration_ms` — for **10 of 10** submissions, and every failed request leaves a
+`rejected` record too.
+
+**Why this target:** Observability is the whole point of this extension — a run
+that isn't logged is one I can't diagnose later, and the test half of this unit
+depends on the log being complete. 10 of 10 is the honest bar because logging
+touches no model and has no excuse to be flaky.
+
+## 4. Bad input never crashes (the bad path)
+
+Every malformed request returns a **4xx** and leaves a logged `rejected` record
+— never a 500, never a silent drop — for **5 of 5** bad inputs: empty text, a
+non-object body, oversized text, null text, and a missing text field.
+
+**Why this target:** A crash on malformed input is the most common real failure
+there is, and it's where an attacker looks first. Pairing the 4xx with a logged
+rejection tests the extension specifically — the capstone added failure
+logging, and a rejection that leaves no trace is an attack I'd never find. 5 of
+5, because there's no model in this path to blame for a miss.
+
+## 5. Cost per run
+
+Warm cost per run stays under **0.1 seconds of compute**, averaged over **10**
+runs.
+
+**Why this target:** The cost unit is compute seconds — the model is local, so
+there's no API bill and "cheap" means "fast." Under 0.1 s keeps a hundred runs
+a day to well under ten seconds of CPU, the headroom that makes Path B viable on
+one machine. I average rather than cap each run because one scheduling hiccup
+shouldn't fail a cost criterion that's really about the typical run.
