@@ -24,6 +24,8 @@ Routes:
     GET  /health      is the service up, and is the model loaded
 """
 
+import hashlib
+import time
 import uuid
 
 from flask import Flask, jsonify, request
@@ -32,6 +34,25 @@ import audit
 import config
 
 app = Flask(__name__)
+
+
+# ── Instrumentation helpers — UNIT 9 (capstone) ───────────────────────────────
+# The capstone extension is the operational layer: every run leaves a record of
+# how long it took and a privacy-safe fingerprint of the input. We log the
+# input's length and a short hash — never the submitted text, because this
+# service deliberately never stores what people send it.
+
+def _elapsed_ms(t0: float) -> float:
+    return round((time.perf_counter() - t0) * 1000, 1)
+
+
+def _fingerprint(text) -> dict:
+    if not isinstance(text, str):
+        return {"input_chars": 0, "input_sha256": None}
+    return {
+        "input_chars": len(text),
+        "input_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()[:16],
+    }
 
 
 # ── Rate limiting — UNIT 8 ────────────────────────────────────────────────────
@@ -205,12 +226,16 @@ def submit():
     import signal3
     import stylometry
 
+    t0 = time.perf_counter()                              # capstone: time the whole run
     payload = request.get_json(silent=True)
     # A body that parses as JSON but isn't an object — a bare list, string or
     # number — has no .get, so `payload.get("text")` would raise AttributeError
     # BEFORE any signal runs and turn a malformed request into a 500 (this was
     # RQ07 in the before-run). A non-object body is a bad request, full stop.
     if not isinstance(payload, dict):
+        audit.log_rejection(creator_id="unknown", reason="bad_request",
+                            detail="body not a JSON object", http_status=400,
+                            duration_ms=_elapsed_ms(t0), **_fingerprint(None))
         return jsonify({
             "error": "bad_request",
             "message": "Request body must be a JSON object.",
@@ -222,13 +247,21 @@ def submit():
 
     # ── Input contract (criterion 5) ──────────────────────────────────────────
     # A malformed request is a clear 4xx, never a 500. Decide this here so the
-    # attack set can't decide it for us next unit.
+    # attack set can't decide it for us next unit. Every rejection is logged too
+    # (capstone instrumentation): a failure that leaves no trace can't be found.
     if not isinstance(text, str) or not text.strip():
+        audit.log_rejection(creator_id=creator_id, reason="bad_request",
+                            detail="text missing or empty", http_status=400,
+                            duration_ms=_elapsed_ms(t0), **_fingerprint(text))
         return jsonify({
             "error": "bad_request",
             "message": "Field 'text' is required and must be a non-empty string.",
         }), 400
     if len(text) > config.MAX_TEXT_CHARS:
+        audit.log_rejection(creator_id=creator_id, reason="too_long",
+                            detail=f"{len(text)} chars > {config.MAX_TEXT_CHARS}",
+                            http_status=413, duration_ms=_elapsed_ms(t0),
+                            **_fingerprint(text))
         return jsonify({
             "error": "bad_request",
             "message": f"Text is too long ({len(text)} chars); the limit is "
@@ -239,9 +272,15 @@ def submit():
     try:
         model_score = detector.model_signal(text)
     except detector.DetectorUnavailable as exc:
+        audit.log_rejection(creator_id=creator_id, reason="detector_unavailable",
+                            detail=str(exc)[:120], http_status=503,
+                            duration_ms=_elapsed_ms(t0), **_fingerprint(text))
         return jsonify({"error": "detector_unavailable", "message": str(exc)}), 503
     except ValueError as exc:
         # e.g. text too short for the model to score — still a bad request.
+        audit.log_rejection(creator_id=creator_id, reason="bad_request",
+                            detail=str(exc)[:120], http_status=400,
+                            duration_ms=_elapsed_ms(t0), **_fingerprint(text))
         return jsonify({"error": "bad_request", "message": str(exc)}), 400
 
     style_score = stylometry.style_signal(text)
@@ -251,6 +290,8 @@ def submit():
     verified = credentials.is_verified(creator_id)       # stretch: verified-human badge
 
     content_id = uuid.uuid4().hex
+    duration_ms = _elapsed_ms(t0)                         # capstone: end-to-end latency
+    fingerprint = _fingerprint(text)                      # capstone: input, not stored
 
     # ── The decision goes in the log, every time ──────────────────────────────
     audit.log_decision(
@@ -264,6 +305,8 @@ def submit():
         status="decided",
         extra_score=extra_score,
         verified_human=verified,
+        duration_ms=duration_ms,
+        **fingerprint,
     )
 
     return jsonify({
@@ -275,6 +318,7 @@ def submit():
         "style_score": style_score,
         "extra_score": extra_score,
         "verified_human": verified,
+        "duration_ms": duration_ms,
     })
 
 
