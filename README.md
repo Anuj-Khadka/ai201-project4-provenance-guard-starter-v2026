@@ -582,9 +582,23 @@ The honest trade: **the ~10 s load didn't disappear, it moved.** `python app.py`
 
 **What's Still Broken**
 
-<!-- filled in Milestone 7: each remaining miss, why I stopped, the one thing I'd do first -->
+All five criteria are met after the improvement, so nothing is failing — but two things are worth naming honestly.
+
+*A target I set too loose, and would tighten.* Criterion 1 (cold-start ≤ 5 s) was written to catch the lazy-load miss, and now that the model preloads, the first request lands at ~0.33 s — the 5 s bar has enormous slack. I'd tighten it to **≤ 1 s for the first request**, not for its own sake but because a 1 s bar would actually *catch a regression*: if the preload ever silently broke and loading crept back into the request, a tighter bar flags the drift early. Criterion 2 (warm < 100 ms) also has headroom at ~53 ms, but trial 2's lone 135 ms outlier is a reminder not to tighten that one blindly — the occasional slow request is real, and a 10/10 bar would make the criterion flaky.
+
+*A cost that moved rather than vanished.* The fix put the ~10 s model load at process startup. For Path B — one long-running process — that's paid once and irrelevant. But it means a *restart* now costs ~10 s of unavailability, so anything that restarts often (autoscaling, a crash-loop, a host that sleeps) would feel it. **What I'd do:** run the detector as a separate, always-warm worker the web tier talks to, so the request process can restart without reloading 550 MB. **Why I stopped:** Path B is deliberately one local process that doesn't restart under load, so the boot cost doesn't bite, and a worker split is a larger architecture than this unit's scope.
+
+*What I'd do next if this were real, with one more unit.* I'd move the model out of the request process into a dedicated model worker — because the two biggest facts about this system, the cold-start cost I just fixed and the 550 MB memory ceiling that forced Path B in the first place, come from the same thing: the model living inside the web process. Fixing that one structural choice eases both at once, which is why it comes before any new feature.
 
 **How I Used AI**
 
-<!-- filled in Milestone 7: two specific moments -->
+*Moment 1 — designing the instrumentation.*
+- *What I asked for:* a way to measure what one run costs and to record every run so I could diagnose it later, given the detector is a local model with no API bill.
+- *What came back:* the `duration_ms` and input-fingerprint fields on every log record, plus `measure.py`, a harness that separates the cold start from the warm average.
+- *What I changed:* I chose to log the input as a length plus a short hash rather than the text itself, to keep the log consistent with this project's rule of never storing submissions; and I set the cost unit to seconds of compute, since there is no dollar cost to measure.
+
+*Moment 2 — diagnosing and fixing the cold-start miss.*
+- *What I asked for:* which stage of my own system made the first request take ten seconds when every request after it took fifty milliseconds.
+- *What came back:* the pointer to `detector._load()` loading the model lazily on first use, inside the first request.
+- *What I changed:* I preloaded the model at startup, guarded it against the debug reloader so it wouldn't load twice, and confirmed the fix by re-running all three trials rather than trusting that it worked.
 
