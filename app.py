@@ -25,6 +25,7 @@ Routes:
 """
 
 import hashlib
+import os
 import time
 import uuid
 
@@ -424,6 +425,25 @@ def main():
     print('    -H "Content-Type: application/json" \\')
     print("    -d '{\"message\": \"hello\"}'")
     print()
+
+    # ── Capstone improvement (Milestone 6) ────────────────────────────────────
+    # Preload the model at STARTUP so the first request doesn't pay the ~10 s
+    # load. Before this, the model loaded lazily inside the first /submit, which
+    # blew criterion 1's 5 s bar on every cold start. Now the operator waits once
+    # at boot; every request, the first included, is warm.
+    #
+    # Guarded so Flask's debug reloader doesn't load the model twice: when debug
+    # is on, only the serving child (WERKZEUG_RUN_MAIN) warms up; when debug is
+    # off (how the service is measured and deployed), this process warms up.
+    if not config.DEBUG or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
+        import detector
+        print("Warming up the detector (one-time model load)…", flush=True)
+        try:
+            print("  " + detector.warm_up())
+        except detector.DetectorUnavailable as exc:
+            print(f"  detector not ready: {exc}")
+        print()
+
     # debug=True hands out an interactive debugger, so it's local-only — see config.py
     app.run(host=config.HOST, port=config.PORT, debug=config.DEBUG)
 

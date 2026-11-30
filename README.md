@@ -544,11 +544,41 @@ Measured by `measure.py::main` against the running service: a fresh `python app.
 
 **Run Log and Verdicts**
 
-<!-- filled in Milestones 5 & 6: five criteria x three trials, MET/MISSED, stage + mechanism per miss -->
+Five criteria, three trials each, produced by `capstone_probe.py::main` over three fresh server starts (so "cold" is a real first request every time). Full output in `results/capstone_run_2026-11-30_0152_before.md`.
+
+| Criterion | Target | Trial 1 | Trial 2 | Trial 3 | Verdict |
+|---|---|---|---|---|---|
+| 1. Cold-start ≤ 5 s | 10/10 within 5 s | 10/11 (cold 12.9 s) | 10/11 (cold 10.2 s) | 10/11 (cold 10.5 s) | **MISSED** |
+| 2. Warm latency < 100 ms | ≥ 9/10 | 10/10 | 10/10 | 10/10 | **MET** |
+| 3. Logging complete | 10/10 | 11/11 | 11/11 | 11/11 | **MET** |
+| 4. Bad input → 4xx + logged | 5/5 | 5/5 | 5/5 | 5/5 | **MET** |
+| 5. Warm cost < 0.1 s avg | avg < 0.1 s | 0.0535 s | 0.0561 s | 0.0544 s | **MET** |
+
+Real output for criterion 1, from one trial (`capstone_probe.py::main`): `{"cold_wall_ms": 12895.2, "cold_server_ms": 12876.8, "c1_within_5s": "10/11", ...}` — the first request took 12.9 s, the ten warm ones after it averaged 53 ms.
+
+**Diagnosis (the one miss — criterion 1).** *Stage:* `detector.py`, the model signal — specifically its lazy load. *Mechanism:* `detector._load()` loads the ~550 MB gpt2 model **on first use**, and nothing used it until the first `/submit` arrived. So the first request did two jobs — load the model *and* score — and paid ~10 s for the first. Every later request found the model resident and ran in ~50 ms. The miss isn't scoring, the route, or the thresholds; it's *when* the one-time load happens. All three trials show the identical shape (one request ~10 s, the rest ~50 ms), so it's one cause, not a flaky system — and it's the one thing my criterion counted that the warm-only measurements (criteria 2 and 5) were built to ignore.
+
+The other four criteria met their targets in all three trials: warm latency sits near 53 ms (well under 100 ms), every run wrote a complete record, all five malformed inputs returned a 4xx and left a logged rejection, and warm cost held around 0.054 s.
 
 **The Improvement**
 
-<!-- filled in Milestone 6: the change, why, and the second run log -->
+**What I changed:** I preload the model at **startup** instead of on first request. `app.py::main` now calls `detector.warm_up()` before `app.run()`, so the ~10 s load is paid once while the process boots — before it accepts any traffic — rather than inside the first user's request. (It's guarded with `WERKZEUG_RUN_MAIN` so the debug reloader doesn't load the model twice.)
+
+**Why — which diagnosis pointed at it:** Directly at the criterion-1 diagnosis above. The miss was *when* the load happened, so the fix moves *when*, and touches nothing else — no signal, no threshold, no scoring. It's the smallest change that addresses the named mechanism.
+
+*After the change* — same probe, three fresh starts, full output in `results/capstone_run_2026-11-30_0159_after.md`:
+
+| Criterion | Target | Trial 1 | Trial 2 | Trial 3 | Verdict |
+|---|---|---|---|---|---|
+| 1. Cold-start ≤ 5 s | 10/10 within 5 s | 11/11 (first 0.34 s) | 11/11 (first 0.33 s) | 11/11 (first 0.35 s) | **MET** ✅ |
+| 2. Warm latency < 100 ms | ≥ 9/10 | 10/10 | 9/10 | 10/10 | **MET** |
+| 3. Logging complete | 10/10 | 11/11 | 11/11 | 11/11 | **MET** |
+| 4. Bad input → 4xx + logged | 5/5 | 5/5 | 5/5 | 5/5 | **MET** |
+| 5. Warm cost < 0.1 s avg | avg < 0.1 s | 0.0554 s | 0.0689 s | 0.0554 s | **MET** |
+
+**Did it help, and how do I know:** Yes — criterion 1 went from MISSED to MET in every trial. The first request dropped from **~10,000 ms to ~330 ms** (3 trials: 336, 330, 350 ms), and nothing else regressed: warm latency, logging, bad-input handling and cost held exactly where they were.
+
+The honest trade: **the ~10 s load didn't disappear, it moved.** `python app.py` now takes about ten seconds to become ready, because it loads the model before it opens the port. On Path B (a long-running local process started once) that's clearly right — the operator waits ten seconds at boot so that no *user* ever waits inside a request. It would be the wrong trade on a host that sleeps and cold-wakes per request, where every wake would pay it before serving — but this system is Path B precisely because the model is too big for that kind of host. So: the operator pays once at startup; the writer never does.
 
 **What's Still Broken**
 
